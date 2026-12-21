@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.0.6 (2026-12-21)
+
+- **Improve Custom Dark/Light Theme Synchronization**:
+  - Added `#rgba` / `#rrggbbaa` alpha-hex compositing in `parseRgba` inside [compat/theme.cjs](compat/theme.cjs) so translucent custom theme borders composite accurately instead of falling back to defaults;
+  - Extended `explicit()` to recognize Antigravity's `theme-light` / `theme-dark` class names;
+  - Synced `--radar-background` in `update()` so background tokens follow custom Dark/Light theme switches cleanly.
+
 ## v1.0.5 (2026-11-21)
 
 - **Support Host-Injected Credentials in Antigravity `2.34.0+`**: Added and exported `serverFromEnv()` and `serverFromDiscovery()` in [client.mjs](sidecars/panel/client.mjs) to consume `ANTIGRAVITY_LS_ADDRESS` and the scoped `ANTIGRAVITY_CSRF_TOKEN` injected by the host when `language_server` omits `--csrf_token` from its CLI args; enforces strict loopback HTTP (`127.0.0.1` / `localhost` / `[::1]`) and token validation, preserves legacy `--csrf_token` discovery, prevents cross-generation port mismatches, and disambiguates multiple instances.

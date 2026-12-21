@@ -1,5 +1,12 @@
 # 更新日志
 
+## v1.0.6（2026-12-21）
+
+- **完善自定义深/浅色主题同步**：
+  - [compat/theme.cjs](compat/theme.cjs) 的 `parseRgba` 新增 `#rgba` / `#rrggbbaa` 透明色合成解析，不再将自定义主题半透明边框回退为默认灰；
+  - `explicit()` 补充识别 Antigravity 实际的 `theme-light` / `theme-dark` 等 `class` 名；
+  - `update()` 补齐 `--radar-background` 内联同步，避免切换深/浅色主题时背景变量滞留默认值。
+
 ## v1.0.5（2026-11-21）
 
 - **兼容 Antigravity `2.34.0+` 宿主注入凭据**：[client.mjs](sidecars/panel/client.mjs) 新增并导出 `serverFromEnv()` 与 `serverFromDiscovery()`，当新版 `language_server` 不再通过命令行传递 `--csrf_token` 时自动使用宿主注入的 `ANTIGRAVITY_LS_ADDRESS` 与 scoped `ANTIGRAVITY_CSRF_TOKEN`；严格校验环回 HTTP 地址与安全 Token，保留旧版兼容，防止跨代端口错配并支持多实例消歧。
