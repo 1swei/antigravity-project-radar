@@ -90,14 +90,25 @@ module.exports = function createAgRadarTheme() {
     }
 
     function parseRgba(color, backdrop) {
-      const m = String(color || '').trim().match(/^rgba?\(\s*([0-9.]+)[,\s]+([0-9.]+)[,\s]+([0-9.]+)(?:\s*[,/]\s*([0-9.]+%?))?\s*\)$/i);
+      const raw = String(color || '').trim();
+      const base = backdrop || [255, 255, 255];
+      const hex = raw.match(/^#([0-9a-f]{4}|[0-9a-f]{8})$/i);
+      if (hex) {
+        const h = hex[1].length === 4 ? Array.from(hex[1], c => c + c).join('') : hex[1];
+        const r = parseInt(h.slice(0, 2), 16);
+        const g = parseInt(h.slice(2, 4), 16);
+        const b = parseInt(h.slice(4, 6), 16);
+        const a = parseInt(h.slice(6, 8), 16) / 255;
+        if (a <= 0) return null;
+        return `rgb(${Math.round(base[0] * (1 - a) + r * a)} ${Math.round(base[1] * (1 - a) + g * a)} ${Math.round(base[2] * (1 - a) + b * a)})`;
+      }
+      const m = raw.match(/^rgba?\(\s*([0-9.]+)[,\s]+([0-9.]+)[,\s]+([0-9.]+)(?:\s*[,/]\s*([0-9.]+%?))?\s*\)$/i);
       if (!m) return null;
       const r = Number(m[1]);
       const g = Number(m[2]);
       const b = Number(m[3]);
       const a = m[4] === undefined ? 1 : m[4].endsWith('%') ? Number(m[4].slice(0, -1)) / 100 : Number(m[4]);
       if (!Number.isFinite(r) || !Number.isFinite(g) || !Number.isFinite(b) || !Number.isFinite(a) || a <= 0) return null;
-      const base = backdrop || [255, 255, 255];
       return `rgb(${Math.round(base[0] * (1 - a) + r * a)} ${Math.round(base[1] * (1 - a) + g * a)} ${Math.round(base[2] * (1 - a) + b * a)})`;
     }
 
@@ -113,9 +124,11 @@ module.exports = function createAgRadarTheme() {
         if (/^(light|light-theme|vs|vscode-light|hc-light)$/.test(value)) return 'light';
         if (/^(dark|dark-theme|vs-dark|vscode-dark|hc-black|hc-dark)$/.test(value)) return 'dark';
       }
-      if (el.classList?.contains('light')) return 'light';
-      if (el.classList?.contains('dark')) return 'dark';
-      return null;
+      const classes = el.classList;
+      if (!classes) return null;
+      const light = ['light', 'light-theme', 'theme-light', 'vscode-light', 'vs'].some(v => classes.contains(v));
+      const dark = ['dark', 'dark-theme', 'theme-dark', 'vscode-dark', 'vs-dark', 'hc-black'].some(v => classes.contains(v));
+      return light === dark ? null : light ? 'light' : 'dark';
     }
 
     function resolve() {
@@ -155,6 +168,7 @@ module.exports = function createAgRadarTheme() {
     function update() {
       if (stopped) return 'dark';
       const theme = resolve();
+      const backgroundBg = hostVar(['--background', '--color-background']) || hostTheme[theme]?.background || palettes[theme].background;
       const sidebarBg = hostVar(['--sidebar', '--color-sidebar']) || palettes[theme].sidebar;
       const cardBg = hostVar(['--popover', '--card', '--color-card']) || palettes[theme].card;
       const cardRgb = rgb(cardBg) || rgb(palettes[theme].card);
@@ -184,6 +198,7 @@ module.exports = function createAgRadarTheme() {
         if (target.dataset.radarTheme !== theme) target.dataset.radarTheme = theme;
         const setVar = (k, v) => { if (target.style.getPropertyValue(k) !== v) target.style.setProperty(k, v); };
         setVar('--radar-sidebar', sidebarBg);
+        setVar('--radar-background', backgroundBg);
         setVar('--radar-card', cardBg);
         setVar('--radar-border', borderCol);
         setVar('--radar-foreground', fgCol);
