@@ -1,5 +1,14 @@
 # 更新日志
 
+## v1.0.7（2026-12-24）
+
+- **跟随 Antigravity 原生语言切换**：
+  - [compat/radar-widget.cjs](compat/radar-widget.cjs) 移除对 `localStorage('ag-pulse-language')` 的读取，改为读取并通过 `MutationObserver` 实时监听 `document.documentElement.lang`（支持 `en` / `zh-CN` / `zh-TW`，其余语种回退 `en`），切换语言时即时刷新徽标、全局汇总胶囊与浮层文案及无障碍标签；
+  - 新增语言无关的 `findSidebarNav()` 与 `PROJECT_HEADER_TITLES`（`Projects` / `项目` / `專案`），修复中文界面下 `aria-label="Sidebar"` 被翻译导致侧栏与标题栏定位失效的问题。
+- **修复定时任务归属与虚拟列表适配**：
+  - [sidecars/panel/radar-store.mjs](sidecars/panel/radar-store.mjs) 提取并持久化 `trajectoryMetadata.projectId` 与 `sourceMetadata.sidecar.sidecarId`；
+  - [compat/radar-widget.cjs](compat/radar-widget.cjs) 优先按 `projectId` / `sidecarId` 归属定时任务与子目录任务，避免误挂到同仓库的云端 Repo 分组，并适配 Antigravity 虚拟列表平级 `[data-index]` 行结构。
+
 ## v1.0.6（2026-12-21）
 
 - **完善自定义深/浅色主题同步**：

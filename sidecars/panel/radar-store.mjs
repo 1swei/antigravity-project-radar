@@ -13,6 +13,10 @@ export function normalizeId(value) {
   return typeof value === 'string' && GUID.test(value) ? value.toLowerCase() : null;
 }
 
+function cleanString(value) {
+  return typeof value === 'string' && value.trim() ? value.trim() : null;
+}
+
 export function extractWorkspaceKeys(summary) {
   const folderNames = [];
   const repoNames = [];
@@ -29,7 +33,11 @@ export function extractWorkspaceKeys(summary) {
     const repo = typeof ws?.repository?.computedName === 'string' ? ws.repository.computedName.trim() : '';
     if (repo && !repoNames.includes(repo)) repoNames.push(repo);
   }
-  return { folderNames, repoNames };
+  const rawProjectId = cleanString(summary?.trajectoryMetadata?.projectId) ?? cleanString(summary?.projectId);
+  const projectId = rawProjectId ? rawProjectId.toLowerCase() : null;
+  const sidecarId = cleanString(summary?.trajectoryMetadata?.sourceMetadata?.sidecar?.sidecarId)
+    ?? cleanString(summary?.sourceMetadata?.sidecar?.sidecarId);
+  return { folderNames, repoNames, projectId, sidecarId };
 }
 
 export function classifySummary(summary, { childRunning = 0, childWaiting = 0 } = {}) {
@@ -120,6 +128,8 @@ export class RadarStore {
           title: String(entry.title || 'Untitled'),
           folderNames: Array.isArray(entry.folderNames) ? entry.folderNames.filter(x => typeof x === 'string') : [],
           repoNames: Array.isArray(entry.repoNames) ? entry.repoNames.filter(x => typeof x === 'string') : [],
+          projectId: cleanString(entry.projectId)?.toLowerCase() ?? null,
+          sidecarId: cleanString(entry.sidecarId),
         });
       }
       for (const [id, entry] of Object.entries(raw.unreadDone || {})) {
@@ -133,6 +143,8 @@ export class RadarStore {
           kind: entry.kind === 'error' ? 'error' : 'done',
           folderNames: Array.isArray(entry.folderNames) ? entry.folderNames.filter(x => typeof x === 'string') : [],
           repoNames: Array.isArray(entry.repoNames) ? entry.repoNames.filter(x => typeof x === 'string') : [],
+          projectId: cleanString(entry.projectId)?.toLowerCase() ?? null,
+          sidecarId: cleanString(entry.sidecarId),
         });
       }
     } catch {}
@@ -230,15 +242,19 @@ export class RadarStore {
       const children = childCounts.get(id) || { running: 0, waiting: 0 };
       const state = classifySummary(summary, { childRunning: children.running, childWaiting: children.waiting });
       const title = String(summary.summary || '').trim() || 'Untitled';
-      const { folderNames, repoNames } = extractWorkspaceKeys(summary);
+      const { folderNames, repoNames, projectId, sidecarId } = extractWorkspaceKeys(summary);
       const modifiedAt = parseTimeMs(summary.lastModifiedTime, now);
       const userInputAt = parseTimeMs(summary.lastUserInputTime, modifiedAt);
 
       if (state === 'running' || state === 'waiting') {
         const existing = this.trackedActive.get(id);
         const startedAt = existing?.startedAt ?? Math.min(userInputAt, now);
-        if (!existing || existing.lastStatus !== state || existing.title !== title) {
-          this.trackedActive.set(id, { startedAt, lastStatus: state, title, folderNames, repoNames });
+        if (!existing
+          || existing.lastStatus !== state
+          || existing.title !== title
+          || existing.projectId !== projectId
+          || existing.sidecarId !== sidecarId) {
+          this.trackedActive.set(id, { startedAt, lastStatus: state, title, folderNames, repoNames, projectId, sidecarId });
           stateChanged = true;
         }
         if (this.unreadDone.delete(id)) stateChanged = true;
@@ -251,6 +267,8 @@ export class RadarStore {
           runningSubagents: children.running + children.waiting,
           folderNames,
           repoNames,
+          projectId,
+          sidecarId,
         });
       } else {
         const viewedAt = parseTimeMs(summary.annotations?.lastUserViewTime, NaN);
@@ -270,10 +288,19 @@ export class RadarStore {
               kind,
               folderNames: folderNames.length ? folderNames : prev.folderNames,
               repoNames: repoNames.length ? repoNames : prev.repoNames,
+              projectId: projectId ?? prev.projectId ?? null,
+              sidecarId: sidecarId ?? prev.sidecarId ?? null,
             });
           }
         } else if (alreadyViewedInHost && this.unreadDone.delete(id)) {
           stateChanged = true;
+        } else {
+          const unread = this.unreadDone.get(id);
+          if (unread && ((projectId && !unread.projectId) || (sidecarId && !unread.sidecarId))) {
+            unread.projectId = unread.projectId || projectId;
+            unread.sidecarId = unread.sidecarId || sidecarId;
+            stateChanged = true;
+          }
         }
       }
     }
@@ -308,6 +335,8 @@ export class RadarStore {
         runningSubagents: 0,
         folderNames: entry.folderNames,
         repoNames: entry.repoNames,
+        projectId: entry.projectId ?? null,
+        sidecarId: entry.sidecarId ?? null,
       });
     }
 

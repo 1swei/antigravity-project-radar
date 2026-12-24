@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.0.7 (2026-12-24)
+
+- **Follow Native Antigravity Language Switching**:
+  - Removed `localStorage('ag-pulse-language')` lookup in [compat/radar-widget.cjs](compat/radar-widget.cjs) and switched to live `MutationObserver` tracking of `document.documentElement.lang` (`en` / `zh-CN` / `zh-TW`, falling back to `en`), updating pills, global summary, popovers, and aria labels immediately;
+  - Added language-independent `findSidebarNav()` and `PROJECT_HEADER_TITLES` (`Projects` / `项目` / `專案`) so sidebar discovery works under localized Chinese `aria-label` and section titles.
+- **Fix Scheduled Task Attribution & Virtualized Sidebar Rows**:
+  - Extracted and persisted `trajectoryMetadata.projectId` and `sourceMetadata.sidecar.sidecarId` in [sidecars/panel/radar-store.mjs](sidecars/panel/radar-store.mjs);
+  - Updated [compat/radar-widget.cjs](compat/radar-widget.cjs) to attribute scheduled and subdirectory tasks by `projectId` / `sidecarId` instead of falling back to cloud repo groups, and support sibling virtualized `[data-index]` sidebar rows.
+
 ## v1.0.6 (2026-12-21)
 
 - **Improve Custom Dark/Light Theme Synchronization**:

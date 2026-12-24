@@ -18,14 +18,17 @@ module.exports = function installAgRadarWidget() {
   const GLOBAL_ATTR = 'data-ag-radar-global';
 
   const detectLocale = () => {
-    try {
-      const saved = localStorage.getItem('ag-pulse-language');
-      if (saved === 'en' || saved === 'zh-CN' || saved === 'zh-TW') return saved;
-    } catch {}
-    const nav = String(navigator.language || '');
-    if (/^zh\b/i.test(nav)) return /tw|hk|mo|hant/i.test(nav) ? 'zh-TW' : 'zh-CN';
+    const htmlLang = String(document.documentElement?.getAttribute?.('lang') || document.documentElement?.lang || '').trim();
+    const navLang = typeof navigator !== 'undefined' ? String(navigator.language || '').trim() : '';
+    const raw = htmlLang || navLang;
+    if (/^zh\b/i.test(raw)) return /(?:tw|hk|mo|hant)/i.test(raw) ? 'zh-TW' : 'zh-CN';
     return 'en';
   };
+  const findSidebarNav = () =>
+    document.querySelector('[role="navigation"][aria-label="Sidebar"]')
+    || document.querySelector('[data-testid="sidebar-add-project-button"], [data-testid="project-header"], [data-testid="new-conversation-button"]')?.closest('[role="navigation"]')
+    || document.querySelector('[role="navigation"].bg-sidebar');
+  const PROJECT_HEADER_TITLES = new Set(['Projects', '项目', '專案']);
 
   const DICT = {
     'zh-CN': {
@@ -121,6 +124,7 @@ module.exports = function installAgRadarWidget() {
   let latestSnapshot = { connection: 'waiting', items: [], totals: { running: 0, waiting: 0, done: 0, error: 0 } };
   let knownProjectLabels = new Map();
   let knownDropIds = new Map();
+  let knownDropLabels = new Map();
   let domConvProject = new Map();
 
   let popoverHost = null;
@@ -500,7 +504,18 @@ module.exports = function installAgRadarWidget() {
       knownProjectLabels.set(label.toLowerCase(), label);
       const section = btn.closest('[data-sidebar-section-drop-id]');
       const dropId = section?.getAttribute('data-sidebar-section-drop-id') || null;
-      if (dropId) knownDropIds.set(label, dropId);
+      if (dropId) {
+        const dropKey = dropId.toLowerCase();
+        const prevLabel = knownDropLabels.get(dropKey);
+        if (prevLabel && prevLabel !== label) {
+          knownDropIds.delete(prevLabel);
+          if (knownProjectLabels.get(prevLabel.toLowerCase()) === prevLabel) {
+            knownProjectLabels.delete(prevLabel.toLowerCase());
+          }
+        }
+        knownDropLabels.set(dropKey, label);
+        knownDropIds.set(label, dropId);
+      }
       if (section && btn.getAttribute('aria-expanded') === 'true') {
         for (const a of section.querySelectorAll('a[href*="/c/"]')) {
           const m = a.getAttribute('href')?.match(/\/c\/([0-9a-f-]{36})/i);
@@ -508,19 +523,61 @@ module.exports = function installAgRadarWidget() {
         }
       }
     }
+    const nav = findSidebarNav();
+    if (nav) {
+      const rows = [...nav.querySelectorAll('[data-index]')];
+      rows.sort((a, b) => Number(a.getAttribute('data-index')) - Number(b.getAttribute('data-index')));
+      let currentLabel = null;
+      for (const row of rows) {
+        const headerBtn = row.querySelector('[data-testid="project-header"]');
+        if (headerBtn) {
+          const label = headerBtn.getAttribute('data-project-label');
+          currentLabel = label && headerBtn.getAttribute('aria-expanded') === 'true' ? label : null;
+          continue;
+        }
+        if (row.hasAttribute('data-sidebar-section-drop-id') || row.querySelector('[data-testid="section-header"]')) {
+          currentLabel = null;
+          continue;
+        }
+        if (!currentLabel) continue;
+        for (const a of row.querySelectorAll('a[href*="/c/"]')) {
+          const m = a.getAttribute('href')?.match(/\/c\/([0-9a-f-]{36})/i);
+          if (m && GUID.test(m[1])) convMap.set(m[1].toLowerCase(), currentLabel);
+        }
+      }
+    }
     domConvProject = convMap;
   };
 
+  const matchesProjectDropId = (label, projectId) => {
+    if (!projectId) return true;
+    if (projectId === 'outside-of-project') return false;
+    const candidateDropId = knownDropIds.get(label);
+    return !candidateDropId || candidateDropId.toLowerCase() === projectId.toLowerCase();
+  };
+
   const resolveItemProject = item => {
+    const projectId = typeof item.projectId === 'string' && item.projectId.trim() ? item.projectId.trim().toLowerCase() : null;
+    if (projectId) {
+      if (projectId === 'outside-of-project') return null;
+      const idHit = knownDropLabels.get(projectId);
+      if (idHit) return idHit;
+    }
     const domHit = domConvProject.get(item.id);
-    if (domHit) return domHit;
+    if (domHit && matchesProjectDropId(domHit, projectId)) return domHit;
+    if (typeof item.sidecarId === 'string' && item.sidecarId.trim()) {
+      const sidecarHit = knownProjectLabels.get(item.sidecarId.trim().toLowerCase());
+      if (sidecarHit && matchesProjectDropId(sidecarHit, projectId)) return sidecarHit;
+    }
     for (const name of item.folderNames || []) {
       const hit = knownProjectLabels.get(String(name).toLowerCase());
-      if (hit) return hit;
+      if (hit && matchesProjectDropId(hit, projectId)) return hit;
     }
-    for (const repo of item.repoNames || []) {
-      const hit = knownProjectLabels.get(String(repo).toLowerCase());
-      if (hit) return hit;
+    if (!item.sidecarId) {
+      for (const repo of item.repoNames || []) {
+        const hit = knownProjectLabels.get(String(repo).toLowerCase());
+        if (hit && matchesProjectDropId(hit, projectId)) return hit;
+      }
     }
     return null;
   };
@@ -551,7 +608,7 @@ module.exports = function installAgRadarWidget() {
   let cachedRouter = null;
   const findAppRouter = () => {
     if (cachedRouter && typeof cachedRouter.navigate === 'function') return cachedRouter;
-    const anchor = document.querySelector('[data-testid="new-conversation-button"], [role="navigation"][aria-label="Sidebar"]');
+    const anchor = document.querySelector('[data-testid="new-conversation-button"]') || findSidebarNav();
     if (!anchor) return null;
     const fiberKey = Object.keys(anchor).find(k => k.startsWith('__reactFiber'));
     if (!fiberKey) return null;
@@ -567,13 +624,14 @@ module.exports = function installAgRadarWidget() {
     return null;
   };
 
-  const navigateToConversation = (id, projectLabel) => {
+  const navigateToConversation = (id, projectLabel, itemProjectId = null) => {
     const existing = document.querySelector(`a[href="/c/${id}"], a[href^="/c/${id}?"]`);
     if (existing) {
       existing.click();
       return;
     }
-    const dropId = projectLabel ? knownDropIds.get(projectLabel) : null;
+    const dropId = (projectLabel ? knownDropIds.get(projectLabel) : null)
+      || (itemProjectId && GUID.test(itemProjectId) ? itemProjectId : null);
     const router = findAppRouter();
     if (router) {
       try {
@@ -604,7 +662,7 @@ module.exports = function installAgRadarWidget() {
     popoverHost = document.createElement('div');
     popoverHost.id = POPOVER_ID;
     popoverRoot = popoverHost.attachShadow({ mode: 'open' });
-    popoverRoot.innerHTML = `<style>${theme ? theme.shadowCss() : ''}${POPOVER_CSS}</style><div class="popover" hidden role="dialog" aria-label="Project Radar"></div>`;
+    popoverRoot.innerHTML = `<style>${theme ? theme.shadowCss() : ''}${POPOVER_CSS}</style><div class="popover" hidden role="dialog" aria-label="${escapeHtml(str('globalTitle'))}"></div>`;
     const pop = popoverRoot.querySelector('.popover');
     pop.addEventListener('pointerenter', () => { clearTimeout(hoverCloseTimer); });
     pop.addEventListener('pointerleave', () => {
@@ -618,7 +676,7 @@ module.exports = function installAgRadarWidget() {
     const pop = popoverRoot?.querySelector('.popover');
     if (!pop || !anchorEl?.isConnected) return;
     const rect = anchorEl.getBoundingClientRect();
-    const sidebar = anchorEl.closest('[role="navigation"][aria-label="Sidebar"]');
+    const sidebar = anchorEl.closest('[role="navigation"]') || findSidebarNav();
     const sidebarRect = sidebar?.getBoundingClientRect();
     const left = Math.min(window.innerWidth - 336, Math.max(12, (sidebarRect ? sidebarRect.right : rect.right) + 8));
     pop.style.left = `${Math.round(left)}px`;
@@ -648,7 +706,7 @@ module.exports = function installAgRadarWidget() {
     const sub = item.runningSubagents > 0 ? `<span>${escapeHtml(str('subagents')(item.runningSubagents))}</span>` : '';
     const canDismiss = item.state === 'done' || item.state === 'error';
     return `
-      <div class="row" role="button" tabindex="0" data-conv-id="${escapeHtml(item.id)}" data-project-name="${escapeHtml(projectLabel || '')}" data-state="${escapeHtml(item.state)}">
+      <div class="row" role="button" tabindex="0" data-conv-id="${escapeHtml(item.id)}" data-project-name="${escapeHtml(projectLabel || '')}" data-project-id="${escapeHtml(item.projectId || '')}" data-state="${escapeHtml(item.state)}">
         <span class="glyph ${escapeHtml(item.state)}">${glyph}</span>
         <span class="row-main">
           <span class="row-title">${escapeHtml(item.title)}</span>
@@ -745,9 +803,10 @@ module.exports = function installAgRadarWidget() {
       const activate = () => {
         const id = row.getAttribute('data-conv-id');
         const proj = row.getAttribute('data-project-name') || null;
+        const projId = row.getAttribute('data-project-id') || null;
         const st = row.getAttribute('data-state');
         if (!id) return;
-        navigateToConversation(id, proj);
+        navigateToConversation(id, proj, projId);
         if (st === 'done' || st === 'error') void markItemsRead({ conversationId: id });
         closePopover();
       };
@@ -876,7 +935,7 @@ module.exports = function installAgRadarWidget() {
 
   const renderGlobalPill = totals => {
     const addBtn = document.querySelector('[data-testid="sidebar-add-project-button"]');
-    const projectsText = addBtn ? null : [...document.querySelectorAll('span.truncate')].find(s => s.textContent?.trim() === 'Projects');
+    const projectsText = addBtn ? null : [...document.querySelectorAll('span.truncate')].find(s => PROJECT_HEADER_TITLES.has(s.textContent?.trim() || ''));
     const sectionHeader = (addBtn || projectsText)?.closest('.group\\/section-header');
     if (!sectionHeader) return;
     let slot = [...sectionHeader.children].find(ch => ch.hasAttribute?.(GLOBAL_ATTR));
@@ -949,7 +1008,24 @@ module.exports = function installAgRadarWidget() {
     return fetchInFlight;
   };
 
+  const syncHostLocale = () => {
+    const next = detectLocale();
+    if (next === locale) return;
+    locale = next;
+    const pop = popoverRoot?.querySelector?.('.popover');
+    if (pop) pop.setAttribute('aria-label', str('globalTitle'));
+    renderAll();
+  };
+
   if (theme) themeController = theme.attach(allShadowTargets);
+
+  const langObserver = new MutationObserver(() => {
+    if (!disposed) syncHostLocale();
+  });
+  langObserver.observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ['lang'],
+  });
 
   const observer = new MutationObserver(records => {
     for (const r of records) {
@@ -993,6 +1069,7 @@ module.exports = function installAgRadarWidget() {
     clearTimeout(hoverOpenTimer);
     clearTimeout(hoverCloseTimer);
     if (syncFrame !== null) cancelAnimationFrame(syncFrame);
+    langObserver.disconnect();
     observer.disconnect();
     themeController?.dispose();
     document.removeEventListener('keydown', onKey);
@@ -1012,6 +1089,6 @@ module.exports = function installAgRadarWidget() {
   };
 
   renderAll();
-  report('mounted', { sidebarFound: Boolean(document.querySelector('[role="navigation"][aria-label="Sidebar"]')) });
+  report('mounted', { sidebarFound: Boolean(findSidebarNav()) });
   void refresh(true);
 };

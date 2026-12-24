@@ -201,3 +201,60 @@ test('RadarStore reverse-syncs unreadDone when host lastUserViewTime catches up 
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('RadarStore extracts and persists trajectoryMetadata.projectId and sidecarId for scheduled tasks', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ag-radar-projid-'));
+  let nowMs = 1_700_000_000_000;
+  const PROJECT_CRON = '545526E6-7880-4001-862C-D74992124AE3';
+  let summaries = {
+    [ID_1]: {
+      summary: 'Daily Projects GitHub Sync',
+      status: 'CASCADE_RUN_STATUS_RUNNING',
+      lastModifiedTime: new Date(nowMs).toISOString(),
+      workspaces: [{
+        workspaceFolderAbsoluteUri: 'file:///D:/work/projects',
+        repository: { computedName: '1swei/agent-workspace' },
+      }],
+      trajectoryMetadata: {
+        projectId: PROJECT_CRON,
+        sourceMetadata: {
+          sidecar: { sidecarId: 'daily-projects-github-sync' },
+        },
+      },
+    },
+  };
+
+  try {
+    const keys = extractWorkspaceKeys(summaries[ID_1]);
+    assert.equal(keys.projectId, PROJECT_CRON.toLowerCase());
+    assert.equal(keys.sidecarId, 'daily-projects-github-sync');
+
+    const client = { call: async () => ({ trajectorySummaries: summaries }) };
+    const store = new RadarStore(client, { dataDir: dir, now: () => nowMs });
+    const snap1 = await store.sync({ force: true, activeConversationId: ID_2, focused: true });
+    assert.equal(snap1.items[0].projectId, PROJECT_CRON.toLowerCase());
+    assert.equal(snap1.items[0].sidecarId, 'daily-projects-github-sync');
+
+    nowMs += 2000;
+    summaries = {
+      [ID_1]: {
+        ...summaries[ID_1],
+        status: 'CASCADE_RUN_STATUS_IDLE',
+        lastModifiedTime: new Date(nowMs).toISOString(),
+      },
+    };
+    const snap2 = await store.sync({ force: true, activeConversationId: ID_2, focused: true });
+    assert.equal(snap2.items[0].state, 'done');
+    assert.equal(snap2.items[0].projectId, PROJECT_CRON.toLowerCase());
+    assert.equal(snap2.items[0].sidecarId, 'daily-projects-github-sync');
+    await store.dispose();
+
+    const store2 = new RadarStore(client, { dataDir: dir, now: () => nowMs + 1000 });
+    const snap3 = await store2.sync({ force: true, activeConversationId: ID_2, focused: true });
+    assert.equal(snap3.items[0].projectId, PROJECT_CRON.toLowerCase());
+    assert.equal(snap3.items[0].sidecarId, 'daily-projects-github-sync');
+    await store2.dispose();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
